@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getGroundHeight, resolveCircleColliders } from '../physics/collision.js';
-import { damp, dampAngle } from '../utils/math.js';
+import { damp, dampAngle, accumulateKnockback } from '../utils/math.js';
 import { SoulsMeleeBrain, attackProfile } from './soulsCombat.js';
 
 const DETECT_RADIUS = 11;
@@ -109,7 +109,7 @@ export class EnemyAI {
 
     if (this.knockback.lengthSq() > 1e-4) {
       this.position.addScaledVector(this.knockback, dt);
-      this.knockback.multiplyScalar(Math.max(0, 1 - 6 * dt));
+      this.knockback.multiplyScalar(Math.max(0, 1 - 10 * dt));
     }
 
     if (this.action === 'windup') {
@@ -339,7 +339,6 @@ export class EnemyAI {
   takeDamage(amount, { stagger = true, forceStagger = false, knockback = null } = {}) {
     if (!this.alive || this.action === 'dead') return;
     this.hp = Math.max(0, this.hp - amount);
-    if (knockback) this.knockback.copy(knockback);
     if (this.hp <= 0) {
       this._startDeath();
       return;
@@ -347,6 +346,7 @@ export class EnemyAI {
     if (!stagger && !forceStagger) return;
     const shouldStagger = this.brain.absorbHit(amount, { forceStagger });
     if (shouldStagger) {
+      if (knockback) accumulateKnockback(this.knockback, knockback, 2.2);
       this.action = 'hit';
       this.actionStartedAt = performance.now();
       this.speed = 0;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getGroundHeight, resolveCircleColliders } from '../physics/collision.js';
-import { damp, dampAngle } from '../utils/math.js';
+import { damp, dampAngle, accumulateKnockback } from '../utils/math.js';
 import { SoulsMeleeBrain, attackProfile } from './soulsCombat.js';
 
 const IDLE_PAUSE_RANGE = [1.2, 3.0];
@@ -58,21 +58,28 @@ export class AnimalAI {
     this._lungeDir = new THREE.Vector3();
     this._lungeBudget = 0;
 
+    this.soulsOpening = !!options.soulsOpening;
+    this._lean = 0;
+    this._lastAttackT = 0;
+    this._hyperArmorUntilT = 0;
+    this._hyperArmorEndT = 0;
+
     this.brain = new SoulsMeleeBrain({
-      preferredRange: this.attackRange * 0.85,
+      preferredRange: this.attackRange * 0.95,
       attackRange: this.attackRange,
       closeRange: this.bodyRadius + 0.5,
       engageRange: this.detectRadius * 0.7,
-      aggression: options.aggression ?? 0.85,
-      patienceMin: 0,
-      patienceMax: 0,
-      delayedChance: 0.15,
-      comboChance: 0.35,
-      maxCombo: 2,
-      gapCloseChance: 0.25,
-      rollCatchChance: 0.75,
-      recoverTime: [0.05, 0.12],
-      repositionChance: 0.1,
+      aggression: options.aggression ?? 0.62,
+      patienceMin: options.patienceMin ?? 0.28,
+      patienceMax: options.patienceMax ?? 0.7,
+      delayedChance: options.delayedChance ?? 0.38,
+      comboChance: options.comboChance ?? 0.16,
+      maxCombo: options.maxCombo ?? 1,
+      gapCloseChance: options.gapCloseChance ?? 0.18,
+      rollCatchChance: options.rollCatchChance ?? 0.4,
+      punishChance: options.punishChance ?? 0.35,
+      recoverTime: options.recoverTime ?? [0.4, 0.75],
+      repositionChance: 0.28,
       poiseMax: options.poiseMax ?? 35,
       facingYawOffset: 0,
       strafeSpeedMult: 0.6,
@@ -89,7 +96,7 @@ export class AnimalAI {
 
     if (this.knockback.lengthSq() > 1e-4) {
       this.position.addScaledVector(this.knockback, dt);
-      this.knockback.multiplyScalar(Math.max(0, 1 - 6 * dt));
+      this.knockback.multiplyScalar(Math.max(0, 1 - 10 * dt));
     }
 
     if (this.action === 'windup') {
@@ -200,13 +207,18 @@ export class AnimalAI {
 
   _startWindup(kind, playerPosition, playerCtx) {
     this._attackKind = kind;
-    this._profile = attackProfile(kind);
+    this._profile = { ...attackProfile(kind) };
+    if (this.soulsOpening) {
+      // 序盤の鹿: 頭を下げる予備を長くし、突進は短くする
+      this._profile.windup *= kind === 'delayed' ? 1.35 : 1.7;
+      this._profile.lunge *= 0.72;
+      this._profile.timeScale *= 0.9;
+    }
     this.action = 'windup';
     this._windupTimer = this._profile.windup;
     this.speed = 0;
     this.brain.beginAttack(kind);
     const ctx = playerCtx || { position: playerPosition };
-    this.yaw = this.brain.yawTowardPlayer(this.position, ctx);
     const d = new THREE.Vector3().subVectors(ctx.position || playerPosition, this.position);
     d.y = 0;
     if (d.lengthSq() > 1e-4) this._lungeDir.copy(d.normalize());
@@ -227,6 +239,8 @@ export class AnimalAI {
       d.y = 0;
       if (d.lengthSq() > 1e-4) this._lungeDir.copy(d.normalize());
     }
+    const u = 1 - this._windupTimer / Math.max(0.05, this._profile.windup);
+    this._lean = Math.sin(Math.min(1, u) * Math.PI) * (this.soulsOpening ? 0.42 : 0.18);
     this._windupTimer -= dt;
     if (this._windupTimer <= 0) this._startAttackSwing();
   }
@@ -239,6 +253,8 @@ export class AnimalAI {
     this._hitApplied = false;
     this._hitLanded = false;
     this._lungeBudget = this._profile.lunge;
+    this._hyperArmorUntilT = Math.max(0, this._profile.impactT - 0.04);
+    this._hyperArmorEndT = this._profile.impactEnd + 0.02;
     this.animator.trigger('attack');
     const a = this.animator.actions.attack;
     if (a) a.timeScale = this._profile.timeScale;
@@ -246,6 +262,8 @@ export class AnimalAI {
 
   _updateAttack(dt, playerPosition, onPlayerHit, playerCtx) {
     const t = (performance.now() - this.actionStartedAt) / 1000 / this.attackDuration;
+    this._lastAttackT = t;
+    this._lean = t < this._profile.impactT ? 0.28 : Math.max(0, 0.28 * (1 - t));
     const ctx = playerCtx || { position: playerPosition };
 
     if (this._lungeBudget > 0 && t < 0.45) {
@@ -293,7 +311,6 @@ export class AnimalAI {
   takeDamage(amount, { stagger = true, forceStagger = false, knockback = null } = {}) {
     if (!this.alive || this.action === 'dead') return;
     this.hp = Math.max(0, this.hp - amount);
-    if (knockback) this.knockback.copy(knockback);
     if (this.hp <= 0) {
       this.alive = false;
       this.action = 'dead';
@@ -302,7 +319,14 @@ export class AnimalAI {
       return;
     }
     if (!stagger && !forceStagger) return;
+    const t = this._lastAttackT ?? 0;
+    const inArmor =
+      this.action === 'attack' &&
+      t >= this._hyperArmorUntilT &&
+      t <= this._hyperArmorEndT;
+    if (inArmor && !forceStagger) return;
     if (this.brain.absorbHit(amount, { forceStagger })) {
+      if (knockback) accumulateKnockback(this.knockback, knockback, 2.2);
       this.action = 'hit';
       this.actionStartedAt = performance.now();
       this.speed = 0;
@@ -313,6 +337,7 @@ export class AnimalAI {
   _syncRoot() {
     this.root.position.copy(this.position);
     this.root.rotation.y = this.yaw + MODEL_YAW_OFFSET;
+    this.root.rotation.x = this._lean || 0;
   }
 }
 
@@ -410,17 +435,26 @@ export const ANIMAL_PRESETS = {
     attackClip: 'Attack_Headbutt',
     name: 'オジカ',
     height: 1.35,
-    maxHp: 90,
+    maxHp: 110,
     bodyRadius: 0.6,
     hurtboxHeight: 0.75,
-    detectRadius: 10,
-    attackRange: 2.0,
-    attackDamage: 18,
-    walkSpeed: 1.8,
-    chaseSpeed: 4.5,
-    hitRadius: 1.3,
-    aggression: 0.5,
-    poiseMax: 45,
+    detectRadius: 9,
+    attackRange: 2.15,
+    attackDamage: 16,
+    walkSpeed: 1.6,
+    chaseSpeed: 3.8,
+    hitRadius: 1.25,
+    aggression: 0.46,
+    poiseMax: 28,
+    soulsOpening: true,
+    patienceMin: 0.45,
+    patienceMax: 1.05,
+    delayedChance: 0.55,
+    comboChance: 0.08,
+    maxCombo: 1,
+    gapCloseChance: 0.12,
+    rollCatchChance: 0.28,
+    recoverTime: [0.6, 1.0],
   },
   donkey: {
     path: '/models/enemy/wildlife/Donkey.glb',

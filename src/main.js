@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { createRenderer, createScene, createCamera, setupResize } from './render/renderer.js';
+import { createPostFX } from './render/postfx.js';
 import { createLighting } from './world/lighting.js';
 import { createTerrain } from './world/terrain.js';
 import { createRocks } from './world/groundDetail.js';
+import { createCastleApproach } from './world/scenery.js';
 import { createCastle } from './world/castle.js';
-import { createForest } from './world/forest.js';
 import { createPond } from './world/pond.js';
 import { loadCharacterModel } from './player/characterModel.js';
 import { CharacterAnimator } from './player/characterAnimator.js';
@@ -28,7 +29,7 @@ import { getHeightAt, CASTLE_ANCHOR } from './world/terrain.js';
 import { setCastleColliders, resolveCircleColliders, separateCircles, getGroundHeight } from './physics/collision.js';
 import { InputState } from './core/input.js';
 import { Engine } from './core/engine.js';
-import { createPlayerVitals, createEnemyHealthBar, createGameOverScreen, createBossFelledScreen, createLockOnMarker } from './ui/hud.js';
+import { createPlayerVitals, createEnemyHealthBar, createGameOverScreen, createBossFelledScreen, createLockOnMarker, createControlsHelp } from './ui/hud.js';
 import { AudioManager } from './audio/audioManager.js';
 import { FootstepPlayer } from './audio/footsteps.js';
 import { HitFlash, spawnHitSpark, updateHitSparks } from './combat/hitEffects.js';
@@ -78,7 +79,7 @@ const LIGHT_KNOCKBACK = 5.5; // 2発目からノックバック
 const FINISHER_KNOCKBACK = 7.5;
 const HEAVY_KNOCKBACK = 9;
 const JUMP_KNOCKBACK = 8;
-const KICK_KNOCKBACK = 6.5;
+const KICK_KNOCKBACK = 2.4;
 const CRITICAL_DAMAGE = 58;
 const HITSTOP_LIGHT = 0.045;
 const HITSTOP_HEAVY = 0.085;
@@ -101,17 +102,18 @@ async function main() {
   const camera = createCamera();
   setupResize(renderer, camera);
   createLighting(scene, renderer);
+  const postfx = createPostFX(renderer, scene, camera);
 
   const terrain = createTerrain();
   scene.add(terrain);
-  scene.add(createRocks());
+  scene.add(createRocks(16, [3, 5]));
+  scene.add(createCastleApproach());
 
   // Wizard/Ritual FBX は他FBXと並列だと FBXLoader が壊れることがあるため、騎士ロード後に単独取得する
   const animalKeys = Object.keys(ANIMAL_PRESETS);
-  const [castleResult, forest, pond, character, enemyClipLib, minionMesh, dragonPack, ...animalPacks] =
+  const [castleResult, pond, character, enemyClipLib, minionMesh, dragonPack, ...animalPacks] =
     await Promise.all([
-      createCastle(),
-      createForest(),
+      createCastle(renderer),
       createPond(),
       loadCharacterModel(),
       loadEnemyAnimationLibrary(),
@@ -138,12 +140,14 @@ async function main() {
   const castle = castleResult.group;
   setCastleColliders(castleResult.colliders);
   scene.add(castle);
-  scene.add(forest);
   scene.add(pond.group);
 
   const { root: characterRoot, mixers, clips, swordRig, visualModel, groundYBias } = character;
   scene.add(characterRoot);
   const animator = new CharacterAnimator(mixers, clips, swordRig);
+  if (swordRig?.flask) swordRig.flask.visible = true;
+  renderer.compile(scene, camera);
+  animator.warmupFlask();
   const playerHitFlash = new HitFlash(characterRoot);
   const hitboxDebug = new HitboxDebug(scene);
 
@@ -229,7 +233,8 @@ async function main() {
   mageSpawn.y = getHeightAt(mageSpawn.x, mageSpawn.z);
   const mageAI = spawnMage(mageMesh, mageSpawn);
 
-  const dragonSpawn = new THREE.Vector3(CASTLE_ANCHOR.x, 0, CASTLE_ANCHOR.z);
+  // 天守の中に埋まらないよう、南門の外で迎撃する
+  const dragonSpawn = new THREE.Vector3(CASTLE_ANCHOR.x, 0, CASTLE_ANCHOR.z + 18);
   dragonSpawn.y = getHeightAt(dragonSpawn.x, dragonSpawn.z);
   const dragonAI = spawnDragon(dragonMesh, dragonSpawn);
   dragonAI.name = 'ドラゴン';
@@ -242,7 +247,8 @@ async function main() {
     husky: new THREE.Vector3(5, 0, 15),
     bull: new THREE.Vector3(-45, 0, -5),
     cow: new THREE.Vector3(50, 0, 20),
-    stag: new THREE.Vector3(-15, 0, 24),
+    // 開始地点の先、城へ向かう道筋。最初に読む頭突きの相手
+    stag: new THREE.Vector3(-8, 0, 16),
     donkey: new THREE.Vector3(-30, 0, 20),
   };
   const animalAIs = animalKeys.map((key) => {
@@ -256,6 +262,7 @@ async function main() {
   const enemies = [minionAI, mageAI, dragonAI, ...animalAIs];
 
   hud.textContent = '';
+  createControlsHelp(hud);
   const playerVitals = createPlayerVitals(hud);
   const enemyHealthBar = createEnemyHealthBar(hud);
   const lockOnMarker = createLockOnMarker(hud);
@@ -298,7 +305,7 @@ async function main() {
     exploreAdventure: '/audio/explore/explore_adventure.mp3',
     exploreEternal: '/audio/explore/explore_eternal.mp3',
     exploreLegend: '/audio/explore/explore_legend.mp3',
-    battleNormalBgm: '/audio/battle_normal.mp3', // CC0 orchestral (A Legend Will Rise)
+    battleNormalBgm: '/audio/battle_rock.mp3', // CC0 JRPG Epic Rock Battle (HydroGene)
     bossBgm: '/audio/battle_bgm.mp3', // ドラゴン専用 (Battle Theme A / CC0)
     // ドラゴン鳴き声: OpenGameArt troll-roars (CC0) + Mixkit creature/dino roar
     dragonRoar: '/audio/dragon_roar.mp3',
@@ -393,7 +400,7 @@ async function main() {
     else if (kind === 'light') force = controller.comboStage >= 2 ? FINISHER_KNOCKBACK : LIGHT_KNOCKBACK;
     return {
       stagger: true,
-      forceStagger: kind === 'kick' || kind === 'jump' || kind === 'heavy' || kind === 'critical',
+      forceStagger: kind === 'jump' || kind === 'heavy' || kind === 'critical',
       knockback: forward.multiplyScalar(force),
       stanceDmg: stanceDamageForAttack(kind, controller.comboStage),
     };
@@ -418,6 +425,7 @@ async function main() {
       }
       if (inHyperArmorWindow(target, t)) {
         hitOpts.stagger = false;
+        hitOpts.knockback = null;
       }
     }
     if (broken) {
@@ -486,7 +494,9 @@ async function main() {
       damage = Math.max(damage, CRITICAL_DAMAGE);
       target.openForCritical = false;
       target.stanceBroken = false;
-      target.stance = 0;
+      target.stanceBreakTimer = 0;
+      // 追撃の直後にゲージを0のままにすると、次のヒットがまた崩して連撃になる
+      if (target.maxStance != null) target.stance = target.maxStance;
     }
     applyDamageToEnemy(target, damage, buildHitOptions());
     audio.play('slashHit7', {
@@ -577,7 +587,7 @@ async function main() {
     hitboxDebug.end();
   }
 
-  // キック: 前方の脚位置で判定。必ずのけぞり＋ノックバック
+  // キック: 前方の脚。ハイパーアーマー中は怯ませず、ノックバックも確定では入れない
   function tryKickEnemy() {
     const forward = new THREE.Vector3(-Math.sin(controller.yaw), 0, -Math.cos(controller.yaw));
     const kickPos = controller.position.clone().addScaledVector(forward, KICK_REACH);
@@ -605,7 +615,7 @@ async function main() {
     if (!target) return false;
     applyDamageToEnemy(target, KICK_DAMAGE, {
       stagger: true,
-      forceStagger: true,
+      forceStagger: false,
       knockback: forward.clone().multiplyScalar(KICK_KNOCKBACK),
       stanceDmg: stanceDamageForAttack('kick'),
     });
@@ -621,7 +631,9 @@ async function main() {
       enemy.state === 'chase' ||
       enemy.action === 'attack' ||
       enemy.action === 'windup' ||
-      enemy.action === 'hit'
+      enemy.action === 'hit' ||
+      enemy.action === 'enrage' ||
+      enemy.action === 'fly'
     );
   }
 
@@ -631,7 +643,15 @@ async function main() {
     let bestDist = Infinity;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
-      if (enemy.state !== 'chase' && enemy.action !== 'attack' && enemy.action !== 'windup' && !enemy.stanceBroken) continue;
+      if (
+        enemy.state !== 'chase' &&
+        enemy.action !== 'attack' &&
+        enemy.action !== 'windup' &&
+        enemy.action !== 'enrage' &&
+        enemy.action !== 'fly' &&
+        !enemy.stanceBroken
+      )
+        continue;
       const dist = enemy.position.distanceTo(controller.position);
       if (dist < bestDist) {
         bestDist = dist;
@@ -850,7 +870,9 @@ async function main() {
       (dragonAI.state === 'chase' ||
         dragonAI.action === 'attack' ||
         dragonAI.action === 'windup' ||
-        dragonAI.action === 'hit');
+        dragonAI.action === 'hit' ||
+        dragonAI.action === 'enrage' ||
+        dragonAI.action === 'fly');
     const normalFighting = enemies.some(
       (e) =>
         e !== dragonAI &&
@@ -858,7 +880,9 @@ async function main() {
         (e.state === 'chase' ||
           e.action === 'attack' ||
           e.action === 'windup' ||
-          e.action === 'hit'),
+          e.action === 'hit' ||
+          e.action === 'enrage' ||
+          e.action === 'fly'),
     );
 
     // ドラゴン撃破演出(初回のみ)
@@ -1007,7 +1031,7 @@ async function main() {
   }
 
   function render() {
-    renderer.render(scene, camera);
+    postfx.render();
   }
 
   const engine = new Engine({ update, render });

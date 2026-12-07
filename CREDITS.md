@@ -20,7 +20,7 @@
 |---|---|---|
 | 探索 BGM（複数） | OpenGameArt ほか（Journey / Eternal Light / Fall of Arcana 等） | 多くは CC0。Arcana 系は CC-BY の場合あり → 作者表記推奨 |
 | ボス戦闘 BGM `battle_bgm.mp3` | cynicmusic — Battle Theme A (OpenGameArt) | CC0 |
-| 通常戦闘 BGM `battle_normal.mp3` | OpenGameArt 系オーケストラ曲を利用 | CC0 / 配布元準拠 |
+| 通常戦闘 BGM `battle_rock.mp3` | HydroGene — JRPG Epic Rock Battle Theme #1 loop (OpenGameArt) | CC0 |
 | 足音・打撃など | Kenney ほか CC0 SFX | CC0 |
 | ドラゴン唸り | OpenGameArt troll-roars、Mixkit など | CC0 / Mixkit License |
 | 死亡ジングル | ゲーム内 Web Audio 合成 | オリジナル |

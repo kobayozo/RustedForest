@@ -202,6 +202,47 @@ export function createEnemyHealthBar(hud) {
   };
 }
 
+// キーボード操作の常時表示。左下に寄せてHPバーと重ねない
+export function createControlsHelp(hud) {
+  const wrap = document.createElement('div');
+  wrap.id = 'controls-help';
+  Object.assign(wrap.style, {
+    position: 'absolute',
+    left: '22px',
+    bottom: '18px',
+    pointerEvents: 'none',
+    zIndex: '10',
+    color: 'rgba(236, 226, 204, 0.88)',
+    fontFamily: '"Palatino Linotype", Palatino, serif',
+    fontSize: '13px',
+    lineHeight: '1.45',
+    letterSpacing: '0.4px',
+    textShadow: '0 1px 3px rgba(0,0,0,0.9)',
+    background: 'rgba(10, 8, 6, 0.38)',
+    border: '1px solid rgba(196, 168, 110, 0.28)',
+    padding: '8px 12px 9px',
+  });
+  const rows = [
+    ['移動', 'W A S D'],
+    ['視点', 'マウス'],
+    ['軽攻撃', '左クリック'],
+    ['重攻撃', '右クリック'],
+    ['回避 / ダッシュ', 'Space'],
+    ['ガード', 'Q'],
+    ['キック', 'E'],
+    ['ロックオン', 'F'],
+    ['聖杯瓶', 'C'],
+  ];
+  wrap.innerHTML = rows
+    .map(
+      ([name, key]) =>
+        `<div style="display:flex;gap:14px;justify-content:space-between;min-width:168px"><span>${name}</span><span style="color:#f0e2bc">${key}</span></div>`,
+    )
+    .join('');
+  hud.appendChild(wrap);
+  return wrap;
+}
+
 // エルデンリング風のロックオン二重丸。ワールド座標をスクリーンへ投影して追従する
 export function createLockOnMarker(hud) {
   const marker = document.createElement('div');

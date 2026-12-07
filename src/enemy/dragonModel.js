@@ -27,21 +27,19 @@ const TARGET_HEIGHT = 6.5;
 
 // 各ソースクリップはフルタイムラインを持ち、実際のアクションは末尾付近にある
 const CLIP_RANGES = {
-  dragon_attack: { source: 'Qishilong_attack01', start: 0, end: 6.4 },
-  dragon_attack2: { source: 'Qishilong_attack02', start: 6.4, end: 12.933 },
+  // 振り上げ(〜2.4s / 〜9.0s)で切ると着弾が予備になる。振り下ろし(2.6–3.0 / 9.2–9.5)まで含める
+  dragon_attack: { source: 'Qishilong_attack01', start: 1.05, end: 3.05 },
+  dragon_attack2: { source: 'Qishilong_attack02', start: 7.7, end: 9.55 },
   // skill05は途中(80.2s〜)で前脚が浮くため tailSwing では使わない。
   // クリップ自体は残すが再生しない(他用途向けの切り出しのみ)。
   dragon_skill_swipe: { source: 'Qishilong_skill05', start: 79.033, end: 80.0 },
-  // フェーズ2移行の咆哮。前足接地のまま頭を反らして口を全開にする(skill06系列とは別枝)
-  dragon_enrage: { source: 'Qishilong_skill02', start: 73.3, end: 79.033 },
-  dragon_skill_slam: { source: 'Qishilong_skill06', start: 81.9, end: 87.533 },
-  // skill07の全体(93.167-96.333)は後半で後ろ足二本立ちに変化してしまうため、
-  // 前足が接地したまま口を開く冒頭部分だけを切り出す(スクリーンショットで確認済み)
-  dragon_skill_roar: { source: 'Qishilong_skill07', start: 93.167, end: 93.75 },
-  // skill09(旧: 尻尾攻撃用に転用していたクリップ)は再生後半で浮遊するように見えるため、
-  // 代わりにenrageと同じskill02(前足接地のまま頭を反らす咆哮)の後半だけを短く切り出す。
-  // enrage(73.3-79.033の全体)より短く、頭を反らし始めた辺りから使うことで演出に差をつける
-  dragon_tail_breath: { source: 'Qishilong_skill02', start: 76.0, end: 79.033 },
+  // 上を向く咆哮(75–77.8s)は攻撃にしない。頭が降りて口が前へ開く区間
+  dragon_enrage: { source: 'Qishilong_skill02', start: 78.0, end: 78.78 },
+  // 腕の上げ下げ本体は 82.4–83.9。その後の静止は落とす
+  dragon_skill_slam: { source: 'Qishilong_skill06', start: 82.35, end: 84.15 },
+  // skill07 は頭を上に向ける咆哮。炎は付けない。
+  dragon_skill_roar: { source: 'Qishilong_skill02', start: 78.0, end: 78.78 },
+  dragon_tail_breath: { source: 'Qishilong_skill02', start: 78.0, end: 78.78 },
   dragon_hit: { source: 'Qishilong_down', start: 26.1, end: 27.9 },
   dragon_death: { source: 'Qishilong_die', start: 18.67, end: 26.07 },
   dragon_idle: { source: 'Qishilong_stand', start: 118.03, end: 121.37 },

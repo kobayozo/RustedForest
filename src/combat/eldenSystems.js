@@ -49,7 +49,7 @@ export function updateEnemyStance(enemy, dt) {
     if (enemy.stanceBreakTimer <= 0) {
       enemy.stanceBroken = false;
       enemy.openForCritical = false;
-      enemy.stance = enemy.maxStance * 0.55;
+      enemy.stance = enemy.maxStance;
     }
     return;
   }
@@ -64,12 +64,13 @@ export function updateEnemyStance(enemy, dt) {
  */
 export function applyStanceDamage(enemy, stanceDmg, { forceBreak = false } = {}) {
   if (!enemy || enemy.maxStance == null) return false;
-  if (enemy.stanceBroken) return true;
+  // すでに崩れているあいだのヒットで、また下限からブレイクし直さない
+  if (enemy.stanceBroken) return false;
   enemy.stance = Math.max(0, enemy.stance - stanceDmg);
   if (forceBreak || enemy.stance <= 0) {
     enemy.stance = 0;
     enemy.stanceBroken = true;
-    enemy.stanceBreakTimer = 2.4;
+    enemy.stanceBreakTimer = 1.35;
     enemy.openForCritical = true;
     return true;
   }

@@ -20,6 +20,7 @@ export class AudioManager {
     ];
     this._lastExploreBgm = null;
     this._combatMode = null;
+    this._flaskSparkle = null;
   }
 
   init() {
@@ -32,6 +33,7 @@ export class AudioManager {
     this.bgmGain = this.context.createGain();
     this.bgmGain.gain.value = 0.28;
     this.bgmGain.connect(this.masterGain);
+    this._flaskSparkle = this._makeFlaskSparkle();
 
     // ブラウザの自動再生制限のため、最初のクリックでcontextを再開する
     const resume = () => {
@@ -90,6 +92,21 @@ export class AudioManager {
     this.play(name, opts);
   }
 
+  _makeFlaskSparkle() {
+    const ctx = this.context;
+    if (!ctx) return null;
+    const sparkDur = 0.55;
+    const n = Math.floor(ctx.sampleRate * sparkDur);
+    const buffer = ctx.createBuffer(1, n, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const u = i / n;
+      const env = Math.pow(1 - u, 1.8) * (0.35 + 0.65 * Math.sin(u * Math.PI));
+      data[i] = Math.random() > 0.86 ? (Math.random() * 2 - 1) * env : 0;
+    }
+    return buffer;
+  }
+
   /** 聖杯瓶使用時の回復音（キラキラした高音ベル＋スパークル） */
   playFlaskHeal({ volume = 0.9 } = {}) {
     const ctx = this.context;
@@ -129,20 +146,9 @@ export class AudioManager {
       shimmer.stop(start + 0.25);
     }
 
-    // スパークル（細かい高域ノイズ粒）
-    const rate = ctx.sampleRate;
-    const sparkDur = 0.55;
-    const n = Math.floor(rate * sparkDur);
-    const buffer = ctx.createBuffer(1, n, rate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < n; i++) {
-      const u = i / n;
-      const env = Math.pow(1 - u, 1.8) * (0.35 + 0.65 * Math.sin(u * Math.PI));
-      // まばらな粒
-      data[i] = Math.random() > 0.86 ? (Math.random() * 2 - 1) * env : 0;
-    }
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this._flaskSparkle || this._makeFlaskSparkle();
+    const sparkDur = 0.55;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 5200;

@@ -217,7 +217,7 @@ function measureFootGroundOffset(model, boneMap) {
 }
 
 // Mixamoの腰XZルートモーションがコントローラ移動と喧嘩して途切れ途切れに見えるため、
-// XZだけ基準フレームに固定する。Yは歩行の上下を残す
+// XZだけ基準フレームに固定する。
 function stripRootMotion(clip) {
   for (const track of clip.tracks) {
     if (track.name !== 'mixamorigHips.position') continue;
@@ -229,6 +229,31 @@ function stripRootMotion(clip) {
       values[i] = x0;
       values[i + 2] = z0;
     }
+  }
+}
+
+function hipsYOf(clip) {
+  const track = clip?.tracks?.find((t) => t.name === 'mixamorigHips.position');
+  if (!track) return null;
+  let sum = 0;
+  let n = 0;
+  for (let i = 1; i < track.values.length; i += 3) {
+    sum += track.values[i];
+    n++;
+  }
+  return n ? sum / n : null;
+}
+
+// 3段目など、腰が肩の高さまで浮くクリップを idle の高さに抑える。
+// しゃがみ（idleより低い）はそのまま残す。
+function suppressShoulderFloat(clip, idleY) {
+  if (idleY == null) return;
+  const track = clip.tracks.find((t) => t.name === 'mixamorigHips.position');
+  if (!track) return;
+  const ceiling = idleY + 6;
+  const values = track.values;
+  for (let i = 1; i < values.length; i += 3) {
+    if (values[i] > ceiling) values[i] = ceiling;
   }
 }
 
@@ -258,6 +283,12 @@ async function loadNamedClips(loader) {
       clips[clipName] = clip;
     })
   );
+  const idleY = hipsYOf(clips.knight_idle);
+  for (const [name, clip] of Object.entries(clips)) {
+    // 3段目の斬りは腰が上がるのが振りそのものなので、元の高さのまま使う
+    if (name === 'knight_attack3') continue;
+    suppressShoulderFloat(clip, idleY);
+  }
   return clips;
 }
 

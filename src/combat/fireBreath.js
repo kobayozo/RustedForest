@@ -5,7 +5,8 @@ import * as THREE from 'three';
  * テクスチャ: OpenGameArt flame particle + torch fire sheet
  */
 const FLAME_URL = '/textures/fx/flame_particle.png';
-const SHEET_URL = '/textures/fx/fire_sheet.png';
+const SHEET_URL = '/textures/fx/fire_sheet_hot.png';
+const BALL_URL = '/textures/fx/fireball.png';
 const SHEET_COLS = 5;
 const SHEET_ROWS = 7;
 const SHEET_FRAMES = 32;
@@ -17,12 +18,14 @@ function loadShared() {
   const loader = new THREE.TextureLoader();
   const flame = loader.load(FLAME_URL);
   flame.colorSpace = THREE.SRGBColorSpace;
+  const ball = loader.load(BALL_URL);
+  ball.colorSpace = THREE.SRGBColorSpace;
   const sheet = loader.load(SHEET_URL);
   sheet.colorSpace = THREE.SRGBColorSpace;
   sheet.wrapS = THREE.ClampToEdgeWrapping;
   sheet.wrapT = THREE.ClampToEdgeWrapping;
   sheet.repeat.set(1 / SHEET_COLS, 1 / SHEET_ROWS);
-  shared = { flame, sheet };
+  shared = { flame, sheet, ball };
   return shared;
 }
 
@@ -39,9 +42,10 @@ function setSheetFrame(tex, frame) {
  * @param {{ duration?: number, intensity?: number, mode?: 'cone'|'radial', getForward?: () => THREE.Vector3 }} opts
  */
 export function createFireBreath(root, headBone, opts = {}) {
-  const { flame, sheet } = loadShared();
+  const { flame, sheet, ball } = loadShared();
   const duration = opts.duration ?? 1.4;
   const intensity = opts.intensity ?? 1;
+  const streamLength = opts.length ?? 9;
   const radial = opts.mode === 'radial';
   const getForward =
     opts.getForward ||
@@ -66,7 +70,7 @@ export function createFireBreath(root, headBone, opts = {}) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  const core = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.2, 10, 1, true), coreMat);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.85, 4.8, 12, 1, true), coreMat);
   core.rotation.x = Math.PI / 2;
   group.add(core);
 
@@ -78,7 +82,20 @@ export function createFireBreath(root, headBone, opts = {}) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  const outer = new THREE.Mesh(new THREE.ConeGeometry(1.1, 4.5, 10, 1, true), outerMat);
+  const outer = new THREE.Mesh(new THREE.ConeGeometry(1.45, 6.2, 12, 1, true), outerMat);
+
+  const mouthGlowMat = new THREE.SpriteMaterial({
+    map: ball,
+    color: 0xffcc88,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    opacity: 0.95,
+  });
+  const mouthGlow = new THREE.Sprite(mouthGlowMat);
+  mouthGlow.scale.set(1.6, 1.6, 1);
+  mouthGlow.visible = !radial;
+  group.add(mouthGlow);
   outer.rotation.x = Math.PI / 2;
   group.add(outer);
 
@@ -187,6 +204,8 @@ export function createFireBreath(root, headBone, opts = {}) {
 
   let life = 0;
   let dead = false;
+  // radial リングの見た目半径(ワールド)。判定同期用
+  let radialRadius = radial ? 1.5 : 0;
 
   function syncOrigin() {
     if (headBone) {
@@ -213,6 +232,10 @@ export function createFireBreath(root, headBone, opts = {}) {
     get alive() {
       return !dead;
     },
+    /** 放射リングの現在半径(ルートローカル scale ≈ 見た目半径)。非 radial は 0 */
+    getRadialRadius() {
+      return radial ? radialRadius : 0;
+    },
     update(dt) {
       if (dead) return;
       life += dt;
@@ -228,6 +251,7 @@ export function createFireBreath(root, headBone, opts = {}) {
       if (radial) {
         if (ring) {
           const r = 1.5 + u * 7.5;
+          radialRadius = r * 1.2; // Torus 基準半径に合わせた当たり
           ring.position.copy(_head);
           ring.position.y -= 0.4;
           ring.scale.set(r, r, 1);
@@ -281,34 +305,39 @@ export function createFireBreath(root, headBone, opts = {}) {
         return;
       }
 
-      // コアを口元〜前方へ
-      const coreLen = 2.8 + fade * 2.5;
-      core.position.copy(_head).addScaledVector(_fwd, coreLen * 0.45);
-      core.scale.set(1.1 * intensity * fade, coreLen / 3.2, 1.1 * intensity * fade);
+      // コーンの底が口元に来るよう、中心を長さの半分だけ前方へ
+      const coreLen = streamLength * (0.55 + fade * 0.45);
+      core.position.copy(_head).addScaledVector(_fwd, coreLen * 0.5);
+      core.scale.set(0.62 * intensity * fade, coreLen / 4.8, 0.62 * intensity * fade);
       core.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _fwd);
-      coreMat.opacity = 0.55 * fade;
+      coreMat.opacity = 0.62 * fade;
 
-      outer.position.copy(_head).addScaledVector(_fwd, coreLen * 0.55);
-      outer.scale.set(1.4 * intensity * fade, (coreLen + 1.2) / 4.5, 1.4 * intensity * fade);
+      mouthGlow.position.copy(_head).addScaledVector(_fwd, 0.35);
+      const gs = (1.5 + fade * 0.8) * intensity;
+      mouthGlow.scale.set(gs, gs, 1);
+      mouthGlowMat.opacity = 0.9 * fade;
+
+      outer.position.copy(_head).addScaledVector(_fwd, (coreLen + 1.1) * 0.5);
+      outer.scale.set(0.85 * intensity * fade, (coreLen + 1.2) / 4.5, 0.85 * intensity * fade);
       outer.quaternion.copy(core.quaternion);
       outerMat.opacity = 0.35 * fade;
 
       for (const j of jets) {
         j.age += dt;
         j.dist += j.speed * dt;
-        if (j.dist > 9) {
-          j.dist = 0.3 + Math.random() * 0.5;
+        if (j.dist > streamLength) {
+          j.dist = 0.25 + Math.random() * 0.35;
           j.age = 0;
         }
         _tmp
           .copy(_head)
           .addScaledVector(_fwd, j.dist)
-          .addScaledVector(_right, j.side * (0.3 + j.dist * 0.18))
-          .addScaledVector(_up, j.lift * (0.2 + j.dist * 0.12));
+          .addScaledVector(_right, j.side * (0.08 + j.dist * 0.05))
+          .addScaledVector(_up, j.lift * (0.05 + j.dist * 0.04));
         j.spr.position.copy(_tmp);
         const s = (1.0 + j.dist * 0.35) * intensity * fade;
         j.spr.scale.set(s, s * 1.2, 1);
-        j.mat.opacity = 0.9 * fade * (1 - Math.min(1, j.dist / 9));
+        j.mat.opacity = 0.9 * fade * (1 - Math.min(1, j.dist / streamLength));
         j.frame += dt * 20;
         setSheetFrame(j.mat.map, Math.floor(j.frame));
       }
@@ -345,6 +374,7 @@ export function createFireBreath(root, headBone, opts = {}) {
       coreMat.dispose();
       outer.geometry.dispose();
       outerMat.dispose();
+      mouthGlowMat.dispose();
       if (ring) {
         ring.geometry.dispose();
         ringMat.dispose();

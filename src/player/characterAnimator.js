@@ -141,6 +141,18 @@ export class CharacterAnimator {
     this._forceState('flask', { timeScale: speedMultiplier, loopOnce: true, fadeIn: 0.1 });
   }
 
+  /** 初回使用時のシェーダーコンパイルとクリップ評価で止まらないよう、起動時に一度通す */
+  warmupFlask() {
+    const flask = this.swordRig?.flask;
+    if (flask) flask.visible = true;
+    const had = this.currentState;
+    this._forceState('flask', { timeScale: 1, loopOnce: true, fadeIn: 0 });
+    for (const mixer of this.mixers) mixer.update(0);
+    this.endFlask();
+    if (had && had !== 'flask') this.setState(had);
+    else this.setState('idle');
+  }
+
   endFlask() {
     if (this.swordRig?.flask) this.swordRig.flask.visible = false;
     if (this.swordRig?.sword) this.swordRig.sword.visible = true;
